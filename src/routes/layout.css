@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/forms";
+@plugin "daisyui" {
+    themes:
+        forest --default,
+        forest --prefersdark,
+        forest;
+}

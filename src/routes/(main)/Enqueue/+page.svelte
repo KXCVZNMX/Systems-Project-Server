@@ -18,8 +18,14 @@
     type BarcodeDetectorConstructor = new (options: {
         formats: string[];
     }) => BarcodeDetectorInstance;
-    type QueueUser = { email: string; joinedAt: number };
-    type QueueResponse = { queue: QueueUser[]; count: number; message?: string };
+    type QueueUser = { email: string; joinedAt: number; name: string | null; image: string | null };
+    type ScannedUser = { email: string; name: string | null; image: string | null };
+    type QueueResponse = {
+        queue: QueueUser[];
+        count: number;
+        message?: string;
+        scannedUser?: ScannedUser | null;
+    };
 
     let videoElement = $state<HTMLVideoElement | null>(null);
     let stream = $state<MediaStream | null>(null);
@@ -29,6 +35,7 @@
     let scannedAt = $state("");
     let scannedFormat = $state("QR code");
     let scannedEmail = $state("");
+    let scannedUser = $state<ScannedUser | null>(null);
     let queueUsers = $state<QueueUser[]>([]);
     let queueLoaded = $state(false);
     let queueBusy = $state(false);
@@ -69,6 +76,7 @@
         scannedAt = "";
         scannedFormat = "QR code";
         scannedEmail = "";
+        scannedUser = null;
     }
 
     function markRecognized(value: string, format = "QR code") {
@@ -78,9 +86,15 @@
         scannedFormat = format;
         scannedAt = new Date().toLocaleString();
         scannedEmail = parsedEmail.ok ? parsedEmail.email : "";
+        scannedUser = null;
         queueMessage = "";
         queueError = parsedEmail.ok ? "" : parsedEmail.message;
         status = "recognized";
+
+        if (parsedEmail.ok) {
+            void loadQueue({ silent: true, lookupEmail: parsedEmail.email });
+        }
+
         stopScanning();
         stopCamera();
     }
@@ -89,9 +103,17 @@
         return error instanceof Error ? error.message : fallback;
     }
 
-    async function loadQueue(options: { silent?: boolean } = {}) {
+    async function loadQueue(options: { silent?: boolean; lookupEmail?: string } = {}) {
         try {
-            const response = await fetch("/api/queue");
+            // eslint-disable-next-line svelte/prefer-svelte-reactivity
+            const query = new URLSearchParams();
+            const lookupEmail = options.lookupEmail ?? scannedEmail;
+            if (lookupEmail) {
+                query.set("email", lookupEmail);
+            }
+
+            const url = query.size ? `/api/queue?${query.toString()}` : "/api/queue";
+            const response = await fetch(url);
             const payload = (await response.json().catch(() => null)) as
                 | QueueResponse
                 | { message?: string }
@@ -105,6 +127,7 @@
 
             queueUsers =
                 payload && "queue" in payload && Array.isArray(payload.queue) ? payload.queue : [];
+            scannedUser = payload && "scannedUser" in payload ? (payload.scannedUser ?? null) : null;
             queueLoaded = true;
 
             if (!options.silent) {
@@ -360,7 +383,7 @@
         void requestCamera();
         void loadQueue();
         const intervalId = window.setInterval(() => {
-            void loadQueue({ silent: true });
+            void loadQueue({ silent: true, lookupEmail: scannedEmail || undefined });
         }, 5000);
 
         return () => {
@@ -436,6 +459,32 @@
                             <p class="mt-3 text-xs text-success">
                                 Scanned email: <span class="font-mono">{scannedEmail}</span>
                             </p>
+                            {#if scannedUser}
+                                <div class="mt-3 flex items-center gap-3 rounded-lg bg-base-100 p-2">
+                                    {#if scannedUser.image}
+                                        <img
+                                            src={scannedUser.image}
+                                            alt={scannedUser.name ?? scannedUser.email}
+                                            class="h-10 w-10 rounded-full object-cover"
+                                            loading="lazy"
+                                        />
+                                    {:else}
+                                        <div
+                                            class="flex h-10 w-10 items-center justify-center rounded-full bg-base-300 text-xs font-semibold"
+                                        >
+                                            {scannedUser.name?.slice(0, 1).toUpperCase() ?? "?"}
+                                        </div>
+                                    {/if}
+                                    <div>
+                                        <p class="text-sm font-medium">
+                                            {scannedUser.name ?? "Name unavailable"}
+                                        </p>
+                                        <p class="text-xs text-base-content/60">
+                                            {scannedUser.email}
+                                        </p>
+                                    </div>
+                                </div>
+                            {/if}
                         {:else}
                             <p class="mt-3 text-xs text-warning">
                                 This QR code is not an email, so it cannot be queued yet.
@@ -452,8 +501,8 @@
                 {/if}
             </div>
 
-            <div class="flex flex-wrap gap-2">
-                <button class="btn btn-primary" type="button" onclick={requestCamera}>
+            <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <button class="btn btn-primary touch-btn w-full sm:w-auto" type="button" onclick={requestCamera}>
                     {#if status === "recognized"}
                         Scan another QR code
                     {:else}
@@ -462,11 +511,11 @@
                 </button>
 
                 {#if status === "recognized"}
-                    <button class="btn btn-outline" type="button" onclick={copyResult}
+                    <button class="btn btn-outline touch-btn w-full sm:w-auto" type="button" onclick={copyResult}
                         >Copy value</button
                     >
                     <button
-                        class="btn btn-secondary"
+                        class="btn btn-secondary touch-btn w-full sm:w-auto"
                         type="button"
                         onclick={() => setQueueMembership(!scannedIsInQueue)}
                         disabled={!scannedEmail || queueBusy}
@@ -506,7 +555,7 @@
         <div class="mb-4 flex items-center justify-between gap-2">
             <h2 class="text-xl font-semibold">Current queue ({queueUsers.length})</h2>
             <button
-                class="btn btn-outline btn-sm"
+                class="btn btn-outline touch-btn"
                 type="button"
                 onclick={() => loadQueue()}
                 disabled={queueBusy}
@@ -525,11 +574,28 @@
             <ol class="space-y-2">
                 {#each queueUsers as user, index (user.email)}
                     <li class="flex items-center justify-between rounded-xl bg-base-200 px-3 py-2">
-                        <div>
-                            <p class="font-mono text-sm break-all">{user.email}</p>
-                            <p class="text-xs text-base-content/60">
-                                Joined {formatJoinedAt(user.joinedAt)}
-                            </p>
+                        <div class="flex min-w-0 items-center gap-3">
+                            {#if user.image}
+                                <img
+                                    src={user.image}
+                                    alt={user.name ?? user.email}
+                                    class="h-9 w-9 rounded-full object-cover"
+                                    loading="lazy"
+                                />
+                            {:else}
+                                <div
+                                    class="flex h-9 w-9 items-center justify-center rounded-full bg-base-300 text-xs font-semibold"
+                                >
+                                    {(user.name ?? user.email).slice(0, 1).toUpperCase()}
+                                </div>
+                            {/if}
+                            <div class="min-w-0">
+                                <p class="truncate text-sm font-medium">{user.name ?? "Unknown user"}</p>
+                                <p class="font-mono text-xs break-all text-base-content/70">{user.email}</p>
+                                <p class="text-xs text-base-content/60">
+                                    Joined {formatJoinedAt(user.joinedAt)}
+                                </p>
+                            </div>
                         </div>
                         <span class="badge badge-outline">#{index + 1}</span>
                     </li>

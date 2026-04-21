@@ -1,13 +1,61 @@
 import { parseEmail } from "$lib/email";
 import { dequeueUser, enqueueUser, listQueueUsers } from "$lib/server/queue";
+import { getUserByEmail } from "$lib/server/users";
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "@sveltejs/kit";
 
-function queuePayload(queue: { email: string; joinedAt: number }[]) {
+type QueueEntry = { email: string; joinedAt: number };
+type EnrichedQueueEntry = QueueEntry & { name: string | null; image: string | null };
+type QueueProfile = { email: string; name: string | null; image: string | null };
+
+async function getQueueProfileByEmail(email: string): Promise<QueueProfile | null> {
+    const user = await getUserByEmail(email);
+
+    if (!user?.email) {
+        return null;
+    }
+
     return {
-        queue,
-        count: queue.length
+        email: user.email,
+        name: user.name,
+        image: user.image
     };
+}
+
+async function getQueueProfilesByEmails(emails: string[]): Promise<Record<string, QueueProfile>> {
+    const profiles = await Promise.all(
+        [...new Set(emails)].map(async (email) => {
+            const profile = await getQueueProfileByEmail(email);
+            return profile ? [profile.email, profile] : null;
+        })
+    );
+
+    return Object.fromEntries(profiles.filter((entry): entry is [string, QueueProfile] => !!entry));
+}
+
+async function queuePayload(queue: QueueEntry[]) {
+    try {
+        const profiles = await getQueueProfilesByEmails(queue.map((user) => user.email));
+        const enrichedQueue: EnrichedQueueEntry[] = queue.map((user) => {
+            const profile = profiles[user.email];
+            return {
+                ...user,
+                name: profile?.name ?? null,
+                image: profile?.image ?? null
+            };
+        });
+
+        return {
+            queue: enrichedQueue,
+            count: enrichedQueue.length
+        };
+    } catch {
+        // Do not fail queue operations when profile enrichment is unavailable.
+        return {
+            queue: queue.map((user) => ({ ...user, name: null, image: null })),
+            count: queue.length
+        };
+    }
 }
 
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
@@ -27,10 +75,31 @@ function parseEmailFromInput(value: unknown) {
     return parseEmail(value);
 }
 
-export const GET: RequestHandler = async () => {
+async function getScannedUserProfile(email: string) {
+    try {
+        return await getQueueProfileByEmail(email);
+    } catch {
+        return null;
+    }
+}
+
+export const GET: RequestHandler = async ({ url }) => {
     try {
         const queue = await listQueueUsers();
-        return json(queuePayload(queue));
+        const payload = await queuePayload(queue);
+
+        const emailParam = url.searchParams.get("email");
+        if (!emailParam) {
+            return json(payload);
+        }
+
+        const parsedEmail = parseEmail(emailParam);
+        if (!parsedEmail.ok) {
+            return json({ ...payload, message: parsedEmail.message }, { status: 400 });
+        }
+
+        const scannedUser = await getScannedUserProfile(parsedEmail.email);
+        return json({ ...payload, scannedUser });
     } catch (error) {
         return json(
             { message: error instanceof Error ? error.message : "Unable to load queue." },
@@ -50,11 +119,14 @@ export const POST: RequestHandler = async ({ request }) => {
 
         const result = await enqueueUser(parsedEmail.email);
         const queue = await listQueueUsers();
+        const payload = await queuePayload(queue);
+        const scannedUser = await getScannedUserProfile(parsedEmail.email);
 
         return json({
             message: result.added ? "Added to queue." : "Already in queue.",
             user: result.user,
-            ...queuePayload(queue)
+            scannedUser,
+            ...payload
         });
     } catch (error) {
         return json(
@@ -76,11 +148,14 @@ export const DELETE: RequestHandler = async ({ request, url }) => {
 
         const removed = await dequeueUser(parsedEmail.email);
         const queue = await listQueueUsers();
+        const payload = await queuePayload(queue);
+        const scannedUser = await getScannedUserProfile(parsedEmail.email);
 
         return json({
             message: removed ? "Removed from queue." : "User was not in queue.",
             removed,
-            ...queuePayload(queue)
+            scannedUser,
+            ...payload
         });
     } catch (error) {
         return json(

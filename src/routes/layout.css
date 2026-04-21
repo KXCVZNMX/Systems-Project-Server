@@ -6,3 +6,12 @@
         forest --prefersdark,
         forest;
 }
+
+@utility touch-btn {
+    @apply btn-lg min-h-14 px-6 text-base font-semibold;
+}
+
+@utility touch-panel {
+    @apply rounded-2xl border border-base-300 bg-base-100 p-5 shadow-sm sm:p-6;
+}
+

@@ -40,3 +40,41 @@ npm run build
 You can preview the production build with `npm run preview`.
 
 > To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+
+## MongoDB setup
+
+Add these environment variables before running the app:
+
+```sh
+MONGODB_URI=mongodb://127.0.0.1:27017
+MONGODB_DB_NAME=test
+MONGODB_USERS_COLLECTION=users
+```
+
+`MONGODB_URI` is required. `MONGODB_DB_NAME` defaults to `test`, and `MONGODB_USERS_COLLECTION` defaults to `users`.
+
+### User API
+
+The project now includes `GET /api/users` for loading user information from MongoDB.
+
+Examples:
+
+```sh
+# list users (defaults to limit=50)
+GET /api/users?limit=20
+
+# lookup by email
+GET /api/users?email=student@example.com
+
+# lookup by MongoDB ObjectId
+GET /api/users?id=664d4f1b577f22e94b3fbc6a
+```
+
+### Queue profile enrichment
+
+`/api/queue` now enriches queue users with MongoDB data from the `users` collection.
+
+- `GET /api/queue?email=someone@example.com` returns `scannedUser` for that email.
+- Queue items return `email`, `joinedAt`, `name`, and `image`.
+
+The Enqueue page uses this automatically after scanning an email QR code.

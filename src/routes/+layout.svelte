@@ -6,6 +6,6 @@
 </script>
 
 <svelte:head><link rel="icon" href={favicon} /></svelte:head>
-<div class="p-7.5">
+<div class="mx-auto w-full max-w-[120rem] px-4 py-4 sm:px-6 sm:py-6 lg:px-10 lg:py-8">
     {@render children()}
 </div>

@@ -13,6 +13,10 @@ type MongoUserDocument = {
     updatedAt?: unknown;
 };
 
+function escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export type UserProfile = {
     id: string;
     email: string | null;
@@ -64,7 +68,7 @@ function toQueueProfile(user: UserProfile): UserQueueProfile | null {
     }
 
     return {
-        email: user.email,
+        email: normalizeEmail(user.email),
         name: user.name,
         image: user.image
     };
@@ -79,9 +83,16 @@ export async function getUserByEmail(email: string): Promise<UserProfile | null>
     const users = await getUsersCollection();
 
     const normalizedEmail = normalizeEmail(email);
-    const document = await users.findOne({ email: normalizedEmail });
+    const exactDocument = await users.findOne({ email: normalizedEmail });
+    if (exactDocument) {
+        return mapUserDocument(exactDocument);
+    }
 
-    return document ? mapUserDocument(document) : null;
+    // Fallback for legacy records that were stored with mixed-case emails.
+    const emailMatcher = new RegExp(`^${escapeRegex(normalizedEmail)}$`, "i");
+    const caseInsensitiveDocument = await users.findOne({ email: { $regex: emailMatcher } });
+
+    return caseInsensitiveDocument ? mapUserDocument(caseInsensitiveDocument) : null;
 }
 
 export async function getQueueProfileByEmail(email: string): Promise<UserQueueProfile | null> {
@@ -99,8 +110,9 @@ export async function getQueueProfilesByEmails(
     }
 
     const users = await getUsersCollection();
+    const emailMatchers = normalizedEmails.map((email) => new RegExp(`^${escapeRegex(email)}$`, "i"));
     const documents = await users
-        .find({ email: { $in: normalizedEmails } })
+        .find({ email: { $in: emailMatchers } })
         .project<MongoUserDocument>({ _id: 1, email: 1, name: 1, image: 1 })
         .toArray();
 

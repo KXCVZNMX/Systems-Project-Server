@@ -1,4 +1,4 @@
-import { QUEUE_USERS_KEY, default as redis } from "$lib/redis";
+import { QUEUE_USERS_KEY, default as redis } from "$lib/server/redis";
 
 export type QueueUser = {
     email: string;
@@ -6,28 +6,38 @@ export type QueueUser = {
 };
 
 export async function listQueueUsers(): Promise<QueueUser[]> {
-    const rows = await redis.zrange(QUEUE_USERS_KEY, 0, -1, "WITHSCORES");
-    const queue: QueueUser[] = [];
+    const emails = await redis.zrange<string[]>(QUEUE_USERS_KEY, 0, -1);
+    const scoreResults = emails.length ? await redis.zmscore(QUEUE_USERS_KEY, emails) : [];
+    const scores = scoreResults ?? [];
 
-    for (let index = 0; index < rows.length; index += 2) {
-        const email = rows[index];
-        const joinedAt = Number(rows[index + 1] ?? Date.now());
-        queue.push({ email, joinedAt });
-    }
-
-    return queue;
+    return emails.map((email, index) => ({
+        email,
+        joinedAt: Number(scores[index] ?? Date.now())
+    }));
 }
 
 export async function enqueueUser(email: string): Promise<{ added: boolean; user: QueueUser }> {
     const fallbackJoinedAt = Date.now();
-    const added = await redis.zadd(QUEUE_USERS_KEY, "NX", fallbackJoinedAt, email);
-    const storedJoinedAt = Number((await redis.zscore(QUEUE_USERS_KEY, email)) ?? fallbackJoinedAt);
+    const existingScores = await redis.zmscore(QUEUE_USERS_KEY, [email]);
+    const existingJoinedAt = existingScores?.[0];
+
+    if (typeof existingJoinedAt === "number") {
+        return {
+            added: false,
+            user: {
+                email,
+                joinedAt: existingJoinedAt
+            }
+        };
+    }
+
+    await redis.zadd(QUEUE_USERS_KEY, { score: fallbackJoinedAt, member: email });
 
     return {
-        added: added === 1,
+        added: true,
         user: {
             email,
-            joinedAt: storedJoinedAt
+            joinedAt: fallbackJoinedAt
         }
     };
 }

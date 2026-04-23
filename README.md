@@ -53,6 +53,17 @@ MONGODB_USERS_COLLECTION=users
 
 `MONGODB_URI` is required. `MONGODB_DB_NAME` defaults to `test`, and `MONGODB_USERS_COLLECTION` defaults to `users`.
 
+## Upstash Redis setup
+
+Queue storage now uses Upstash Redis over the REST API.
+
+```sh
+UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your-rest-token
+```
+
+Both variables are required for queue endpoints.
+
 ### User API
 
 The project now includes `GET /api/users` for loading user information from MongoDB.

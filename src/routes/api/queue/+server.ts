@@ -1,4 +1,4 @@
-import { parseEmail } from "$lib/email";
+import { normalizeEmail, parseEmail } from "$lib/email";
 import { dequeueUser, enqueueUser, listQueueUsers } from "$lib/server/queue";
 import { getUserByEmail } from "$lib/server/users";
 import { json } from "@sveltejs/kit";
@@ -16,7 +16,7 @@ async function getQueueProfileByEmail(email: string): Promise<QueueProfile | nul
     }
 
     return {
-        email: user.email,
+        email: normalizeEmail(user.email),
         name: user.name,
         image: user.image
     };
@@ -26,7 +26,7 @@ async function getQueueProfilesByEmails(emails: string[]): Promise<Record<string
     const profiles = await Promise.all(
         [...new Set(emails)].map(async (email) => {
             const profile = await getQueueProfileByEmail(email);
-            return profile ? [profile.email, profile] : null;
+            return profile ? [normalizeEmail(email), profile] : null;
         })
     );
 
@@ -37,7 +37,7 @@ async function queuePayload(queue: QueueEntry[]) {
     try {
         const profiles = await getQueueProfilesByEmails(queue.map((user) => user.email));
         const enrichedQueue: EnrichedQueueEntry[] = queue.map((user) => {
-            const profile = profiles[user.email];
+            const profile = profiles[normalizeEmail(user.email)];
             return {
                 ...user,
                 name: profile?.name ?? null,

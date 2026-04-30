@@ -46,3 +46,8 @@ export async function dequeueUser(email: string): Promise<boolean> {
     const removed = await redis.zrem(QUEUE_USERS_KEY, email);
     return removed === 1;
 }
+
+export async function getQueuePosition(email: string): Promise<number> {
+    const rank = await redis.zrank(QUEUE_USERS_KEY, email);
+    return typeof rank === "number" ? rank + 1 : -1;
+}

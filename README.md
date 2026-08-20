@@ -88,4 +88,4 @@ GET /api/users?id=664d4f1b577f22e94b3fbc6a
 - `GET /api/queue?email=someone@example.com` returns `scannedUser` for that email.
 - Queue items return `email`, `joinedAt`, `name`, and `image`.
 
-The Enqueue page uses this automatically after scanning an email QR code.
+
